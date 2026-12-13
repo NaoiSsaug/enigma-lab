@@ -1,0 +1,31 @@
+name: Rendu Animations Manim
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    container:
+      image: manimcommunity/manim:stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rendre les 3 scènes Manim
+        run: |
+          mkdir -p docs/media
+          manim -qm manim/trajet_signal.py TrajetSignalEnigma
+          manim -qm manim/double_stepping.py DoubleSteppingEnigma
+          manim -qm manim/cycles_rejewski.py CyclesRejewski
+          cp media/videos/trajet_signal/720p30/TrajetSignalEnigma.mp4 docs/media/
+          cp media/videos/double_stepping/720p30/DoubleSteppingEnigma.mp4 docs/media/
+          cp media/videos/cycles_rejewski/720p30/CyclesRejewski.mp4 docs/media/
+      - name: Publier les vidéos dans docs/media/
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/media/*.mp4
+          git commit -m "chore: mise à jour des animations Manim" || exit 0
+          git push
