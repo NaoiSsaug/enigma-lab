@@ -445,9 +445,7 @@ Aucune correspondance avec les rotors/plugboard actuellement configurés.`;
    Déchiffré : ${h.fullPlain}`);
     out.textContent = `Attaque réussie en ${ms} ms ! (${validOffsets.length} alignement(s) testé(s) sur 17 576 clés)
 
-` + lines.join("
-
-");
+` + lines.join("\n\n");
   }
 }
 
