@@ -16,18 +16,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rendre les 3 scènes Manim
         run: |
-          mkdir -p docs/media
+          mkdir -p rendered_media
           manim -qm manim/trajet_signal.py TrajetSignalEnigma
           manim -qm manim/double_stepping.py DoubleSteppingEnigma
           manim -qm manim/cycles_rejewski.py CyclesRejewski
-          cp media/videos/trajet_signal/720p30/TrajetSignalEnigma.mp4 docs/media/
-          cp media/videos/double_stepping/720p30/DoubleSteppingEnigma.mp4 docs/media/
-          cp media/videos/cycles_rejewski/720p30/CyclesRejewski.mp4 docs/media/
+          cp media/videos/trajet_signal/720p30/TrajetSignalEnigma.mp4 rendered_media/
+          cp media/videos/double_stepping/720p30/DoubleSteppingEnigma.mp4 rendered_media/
+          cp media/videos/cycles_rejewski/720p30/CyclesRejewski.mp4 rendered_media/
+      - name: Transférer les vidéos au job de publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: manim-videos
+          path: rendered_media/*.mp4
+
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Récupérer les vidéos
+        uses: actions/download-artifact@v4
+        with:
+          name: manim-videos
+          path: docs/media
       - name: Publier les vidéos dans docs/media/
         run: |
-          git config --global --add safe.directory '*'
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/media/*.mp4
+          git add -f docs/media/*.mp4
           git commit -m "chore: mise à jour des animations Manim" || exit 0
           git push
