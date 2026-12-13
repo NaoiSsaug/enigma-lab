@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Enigma Lab — Simulateur, Cryptanalyse & Manim</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">ENIGMA I</span>
+      <h1>Enigma Lab</h1>
+      <p class="tagline">Moteur historique fidèle · Tracé électrique · Cryptanalyse (Rejewski &amp; Crib) · Manim</p>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="simulator">Machine Interactive</button>
+      <button class="tab" data-tab="cryptanalysis">Labo Cryptanalyse</button>
+      <button class="tab" data-tab="manim">Animations Manim &amp; Maths</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1 : SIMULATEUR ==================== -->
+    <section id="tab-simulator" class="tab-panel active">
+      <!-- Panneau de configuration des rotors -->
+      <div class="card config-panel">
+        <div class="card-header">
+          <h2>Configuration des Rotors &amp; Réflecteur</h2>
+          <div class="btn-group">
+            <button id="btn-reset-pos" class="btn secondary">Réinitialiser (AAA)</button>
+            <button id="btn-clear-tape" class="btn secondary">Effacer le ruban</button>
+          </div>
+        </div>
+
+        <div class="rotor-rack">
+          <div class="reflector-box">
+            <label for="reflector-select">Réflecteur</label>
+            <select id="reflector-select">
+              <option value="UKW-B" selected>UKW-B</option>
+              <option value="UKW-C">UKW-C</option>
+            </select>
+            <span class="hint">Involution sans point fixe</span>
+          </div>
+
+          <div class="rotor-slot" data-slot="0">
+            <div class="slot-title">Rotor Gauche (Lent)</div>
+            <select class="rotor-type" id="rotor-type-0">
+              <option value="I" selected>I (Encoche Q)</option>
+              <option value="II">II (Encoche E)</option>
+              <option value="III">III (Encoche V)</option>
+              <option value="IV">IV (Encoche J)</option>
+              <option value="V">V (Encoche Z)</option>
+            </select>
+            <div class="wheel-control">
+              <button class="step-btn" data-slot="0" data-dir="1">▲</button>
+              <div class="window-letter" id="pos-display-0">A</div>
+              <button class="step-btn" data-slot="0" data-dir="-1">▼</button>
+            </div>
+            <label class="ring-label">Bague (Ring): <select class="ring-select" id="ring-0"></select></label>
+          </div>
+
+          <div class="rotor-slot" data-slot="1">
+            <div class="slot-title">Rotor Milieu (Double-Step)</div>
+            <select class="rotor-type" id="rotor-type-1">
+              <option value="I">I (Encoche Q)</option>
+              <option value="II" selected>II (Encoche E)</option>
+              <option value="III">III (Encoche V)</option>
+              <option value="IV">IV (Encoche J)</option>
+              <option value="V">V (Encoche Z)</option>
+            </select>
+            <div class="wheel-control">
+              <button class="step-btn" data-slot="1" data-dir="1">▲</button>
+              <div class="window-letter" id="pos-display-1">A</div>
+              <button class="step-btn" data-slot="1" data-dir="-1">▼</button>
+            </div>
+            <label class="ring-label">Bague (Ring): <select class="ring-select" id="ring-1"></select></label>
+          </div>
+
+          <div class="rotor-slot" data-slot="2">
+            <div class="slot-title">Rotor Droite (Rapide)</div>
+            <select class="rotor-type" id="rotor-type-2">
+              <option value="I">I (Encoche Q)</option>
+              <option value="II">II (Encoche E)</option>
+              <option value="III" selected>III (Encoche V)</option>
+              <option value="IV">IV (Encoche J)</option>
+              <option value="V">V (Encoche Z)</option>
+            </select>
+            <div class="wheel-control">
+              <button class="step-btn" data-slot="2" data-dir="1">▲</button>
+              <div class="window-letter" id="pos-display-2">A</div>
+              <button class="step-btn" data-slot="2" data-dir="-1">▼</button>
+            </div>
+            <label class="ring-label">Bague (Ring): <select class="ring-select" id="ring-2"></select></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visualiseur du circuit électrique -->
+      <div class="card circuit-card">
+        <div class="card-header">
+          <h2>Trajet du Signal Électrique (Aller en or · Retour en cyan)</h2>
+          <span id="trace-summary" class="trace-summary">Appuyez sur une touche (clavier ou écran) pour voir le signal traverser la machine.</span>
+        </div>
+        <svg id="circuit-svg" viewBox="0 0 960 220" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+
+      <!-- Tableau lumineux + Clavier -->
+      <div class="machine-deck">
+        <div class="card">
+          <h3>Tableau Lumineux (Lampboard)</h3>
+          <div id="lampboard" class="key-grid"></div>
+          <h3 style="margin-top: 1.2rem;">Clavier (Cliquez ou tapez au clavier)</h3>
+          <div id="keyboard" class="key-grid"></div>
+        </div>
+
+        <div class="card tape-card">
+          <h3>Ruban de Transmission</h3>
+          <label class="small-label">Texte saisi (clair)</label>
+          <div id="tape-in" class="tape-box">—</div>
+          <label class="small-label">Texte chiffré (groupes de 5)</label>
+          <div id="tape-out" class="tape-box output">—</div>
+
+          <div class="batch-box">
+            <label class="small-label" for="batch-input">Chiffrement / Déchiffrement rapide d'un message</label>
+            <div class="batch-row">
+              <input id="batch-input" type="text" placeholder="Ex: WETTERBERICHT NORMANDIE" />
+              <button id="btn-batch-run" class="btn primary">Traiter</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plugboard (Steckerbrett) -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Tableau de Connexions (Steckerbrett / Plugboard)</h2>
+          <div class="btn-group">
+            <button id="btn-pb-preset" class="btn secondary">Câblage d'exemple (6 paires)</button>
+            <button id="btn-pb-clear" class="btn secondary">Tout débrancher</button>
+          </div>
+        </div>
+        <p class="hint" style="margin-bottom: 0.75rem;">Cliquez sur deux lettres pour les relier par un câble (jusqu'à 13 paires). Cliquez sur une lettre déjà câblée pour débrancher sa paire.</p>
+        <div id="plugboard-grid" class="plugboard-grid"></div>
+        <div id="plugboard-pairs" class="pairs-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2 : CRYPTANALYSE ==================== -->
+    <section id="tab-cryptanalysis" class="tab-panel">
+      <div class="card">
+        <h2>1. Cycles caractéristiques de Marian Rejewski (1932)</h2>
+        <p class="desc">
+          En chiffrant deux fois la clé de message (ex. <code>KLMKLM</code>), la composition des permutations entre les positions <strong>1→4 (AD)</strong>, <strong>2→5 (BE)</strong> et <strong>3→6 (CF)</strong> produit des longueurs de cycles <strong>strictement indépendantes du Plugboard</strong>.
+        </p>
+        <div class="btn-group" style="margin: 0.8rem 0;">
+          <button id="btn-run-rejewski" class="btn primary">Calculer les cycles pour les réglages actuels</button>
+        </div>
+        <div id="rejewski-output" class="result-box">Cliquez sur le bouton pour comparer la signature des cycles avec et sans votre Plugboard actuel.</div>
+      </div>
+
+      <div class="card">
+        <h2>2. Attaque par Mot Probable (Crib / Esprit Bombe de Turing)</h2>
+        <p class="desc">
+          Parce qu'une lettre ne peut jamais être chiffrée par elle-même ($E(x) 
+eq x$), on élimine d'abord les alignements impossibles, puis on balaie les $26^3 = 17\,576$ positions initiales des rotors sélectionnés.
+        </p>
+        <div class="crib-form">
+          <div>
+            <label class="small-label" for="crib-cipher">Message chiffré intercepté</label>
+            <input id="crib-cipher" type="text" value="" placeholder="Collez un message chiffré ou cliquez sur Générer un défi" />
+          </div>
+          <div>
+            <label class="small-label" for="crib-word">Mot probable (Crib)</label>
+            <input id="crib-word" type="text" value="WETTERBERICHT" />
+          </div>
+          <div class="btn-group">
+            <button id="btn-gen-challenge" class="btn secondary">Générer un défi aléatoire</button>
+            <button id="btn-run-crib" class="btn primary">Lancer l'attaque (17 576 clés)</button>
+          </div>
+        </div>
+        <div id="crib-output" class="result-box">En attente d'un message intercepté…</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3 : MANIM & THÉORIE ==================== -->
+    <section id="tab-manim" class="tab-panel">
+      <div class="card">
+        <h2>Animations Manim &amp; Démonstrations Mathématiques</h2>
+        <p class="desc">
+          Ce dépôt inclut 3 scènes Python prêtes pour <strong>Manim Community Edition</strong> dans le dossier <code>manim/</code> ainsi qu'un workflow GitHub Actions pour générer les vidéos automatiquement.
+        </p>
+
+        <div class="manim-grid">
+          <div class="manim-item">
+            <h3>1. Trajet électrique aller / retour</h3>
+            <p class="hint">Visualise le passage d'une lettre dans le Plugboard, les 3 rotors, le réflecteur UKW-B puis les rotors inverses.</p>
+            <pre><code>manim -pqh manim/trajet_signal.py TrajetSignalEnigma</code></pre>
+            <video controls preload="metadata" poster="" class="manim-video">
+              <source src="media/TrajetSignalEnigma.mp4" type="video/mp4" />
+            </video>
+          </div>
+
+          <div class="manim-item">
+            <h3>2. Anomalie du Double-Stepping</h3>
+            <p class="hint">Explique la célèbre séquence mécanique <code>ADU → ADV → AEW → BFX → BFY</code> sur les rotors I, II et III.</p>
+            <pre><code>manim -pqh manim/double_stepping.py DoubleSteppingEnigma</code></pre>
+            <video controls preload="metadata" class="manim-video">
+              <source src="media/DoubleSteppingEnigma.mp4" type="video/mp4" />
+            </video>
+          </div>
+
+          <div class="manim-item">
+            <h3>3. Cycles de Marian Rejewski</h3>
+            <p class="hint">Démontre par conjugaison de permutations pourquoi le tableau de connexions disparaît de la signature des cycles.</p>
+            <pre><code>manim -pqh manim/cycles_rejewski.py CyclesRejewski</code></pre>
+            <video controls preload="metadata" class="manim-video">
+              <source src="media/CyclesRejewski.mp4" type="video/mp4" />
+            </video>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Enigma Lab — Projet Open-Source Python · Manim · GitHub Pages
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

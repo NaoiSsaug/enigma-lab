@@ -1,0 +1,3 @@
+# Le moteur Python pur ne nécessite aucune dépendance externe.
+# Dépendance optionnelle pour le rendu local des animations :
+manim>=0.18.0
