@@ -402,34 +402,50 @@
     <!-- ==================== TAB 3 : MANIM & THÉORIE ==================== -->
     <section id="tab-manim" class="tab-panel">
       <div class="card">
-        <h2>Animations Manim &amp; Démonstrations Mathématiques</h2>
+        <h2>Animations Manim V2 (Full HD 1080p) &amp; Démonstrations Mathématiques</h2>
         <p class="desc">
-          Les 3 animations ci-dessous sont générées en Python par <strong>Manim Community Edition</strong> via GitHub Actions à partir des scripts du dossier <code>manim/</code>.
+          Les 5 animations ci-dessous sont compilées en Python (<strong>Manim Community Edition</strong>) via GitHub Actions en 1080p60 à partir des scripts du dossier <code>manim/</code>.
         </p>
         <div class="manim-grid">
           <div class="manim-item">
-            <h3>1. Trajet électrique aller / retour</h3>
-            <p class="hint">Visualise le passage d'une lettre dans le Plugboard, les 3 rotors, le réflecteur UKW-B puis les rotors inverses.</p>
+            <h3>1. Rotors circulaires &amp; trajet électrique</h3>
+            <p class="hint">Disques à 26 contacts, rotation mécanique, fils internes en cuivre illuminés (or / cyan) et formule <code>(i + p − r) mod 26</code>.</p>
             <video controls preload="metadata" class="manim-video">
               <source src="media/TrajetSignalEnigma.mp4" type="video/mp4" />
             </video>
             <pre><code>manim -pqh manim/trajet_signal.py TrajetSignalEnigma</code></pre>
           </div>
           <div class="manim-item">
-            <h3>2. Anomalie du Double-Stepping</h3>
-            <p class="hint">Explique la célèbre séquence mécanique <code>ADU → ADV → AEW → BFX → BFY</code> sur les rotors I, II et III.</p>
+            <h3>2. Double-Stepping &amp; mécanique des cliquets</h3>
+            <p class="hint">Encoches physiques et 3 cliquets articulés expliquant la séquence <code>ADU → ADV → AEW → BFX → BFY</code>.</p>
             <video controls preload="metadata" class="manim-video">
               <source src="media/DoubleSteppingEnigma.mp4" type="video/mp4" />
             </video>
             <pre><code>manim -pqh manim/double_stepping.py DoubleSteppingEnigma</code></pre>
           </div>
           <div class="manim-item">
-            <h3>3. Cycles de Marian Rejewski</h3>
-            <p class="hint">Démontre par conjugaison de permutations pourquoi le tableau de connexions disparaît de la signature des cycles.</p>
+            <h3>3. Cycles de Marian Rejewski (Conjugaison)</h3>
+            <p class="hint">Branchement en direct du Plugboard : les lettres permutent dans les cercles tandis que les longueurs de cycles restent invariantes.</p>
             <video controls preload="metadata" class="manim-video">
               <source src="media/CyclesRejewski.mp4" type="video/mp4" />
             </video>
             <pre><code>manim -pqh manim/cycles_rejewski.py CyclesRejewski</code></pre>
+          </div>
+          <div class="manim-item">
+            <h3>4. Bombe de Turing &amp; Menu (Boucles fermées)</h3>
+            <p class="hint">Glissement d'un crib sous le chiffré, élimination des collisions <code>E(x) = x</code> et illumination des boucles fermées du graphe.</p>
+            <video controls preload="metadata" class="manim-video">
+              <source src="media/MenuTuringEnigma.mp4" type="video/mp4" />
+            </video>
+            <pre><code>manim -pqh manim/menu_turing.py MenuTuringEnigma</code></pre>
+          </div>
+          <div class="manim-item">
+            <h3>5. Indice de Coïncidence &amp; Enigma M4</h3>
+            <p class="hint">Morphing d'un spectre français (IC ≈ 0,074) vers le spectre plat d'Enigma (IC ≈ 0,0385) et saut combinatoire vers la M4 (×330).</p>
+            <video controls preload="metadata" class="manim-video">
+              <source src="media/IndiceCoincidenceEnigma.mp4" type="video/mp4" />
+            </video>
+            <pre><code>manim -pqh manim/indice_coincidence.py IndiceCoincidenceEnigma</code></pre>
           </div>
         </div>
       </div>
