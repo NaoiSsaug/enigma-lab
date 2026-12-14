@@ -1,6 +1,5 @@
 // ============================================================================
-// ENIGMA LAB V3 — Moteur Historique Enigma I & M4 + Pont 3D Three.js
-// Audio Mécanique · Câbles SVG + 3D · Cryptanalyse · Défi Chrono Bletchley Park
+// ENIGMA LAB V4 — Moteur Historique I & M4 + Cockpit 3D + Pas-à-pas + Menu Turing
 // ============================================================================
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -200,6 +199,10 @@ class EnigmaEngine {
       doubleStep: stepInfo.doubleStep,
       movedCount: stepInfo.movedCount,
       model: this.model,
+      positionsSnapshot: [L.position, M.position, R.position],
+      greekPosSnapshot: this.greek ? this.greek.position : 0,
+      ringsSnapshot: [L.ring, M.ring, R.ring],
+      greekRingSnapshot: this.greek ? this.greek.ring : 0,
       steps: {
         pbIn: chOf(pbIn), rFwd: chOf(rFwd), mFwd: chOf(mFwd), lFwd: chOf(lFwd),
         gFwd: this.greek ? chOf(gFwd) : null, ref: chOf(ref),
@@ -215,7 +218,7 @@ class EnigmaEngine {
 }
 
 // ============================================================================
-// ÉTAT GLOBAL & PONT 3D
+// ÉTAT GLOBAL & PONT BIDIRECTIONNEL 3D
 // ============================================================================
 const state = {
   model: "I",
@@ -233,49 +236,58 @@ const state = {
   tapeOut: "",
   lastBatchPlain: "",
   lastBatchCipher: "",
+  lastTrace: null,
+  stepMode: false,
+  currentStepIdx: 0,
   animTimer: null,
   challenge: { active: false, secretPos: "", startTime: 0, timerHandle: null }
 };
 
 let engine = new EnigmaEngine(state);
 
+function get3DCfg() {
+  return {
+    model: state.model,
+    rotorNames: state.rotorNames,
+    greekRotor: state.greekRotor,
+    reflector: state.reflector,
+    positions: [...state.positions],
+    greekPosition: state.greekPosition,
+    rings: [...state.rings],
+    greekRing: state.greekRing,
+    pairs: state.pairs,
+    selectedPbLetter: state.selectedPbLetter,
+  };
+}
+
 function sync3D() {
-  if (window.Enigma3D) {
-    window.Enigma3D.syncConfig({
-      model: state.model,
-      rotorNames: state.rotorNames,
-      greekRotor: state.greekRotor,
-      reflector: state.reflector,
-      positions: state.positions,
-      greekPosition: state.greekPosition,
-      rings: state.rings,
-      greekRing: state.greekRing,
-      pairs: state.pairs,
-    });
-  }
+  if (window.Enigma3D) window.Enigma3D.syncConfig(get3DCfg());
 }
 
 window.onEnigma3DReady = (viewer) => {
   sync3D();
   viewer.setTheme(document.documentElement.getAttribute("data-theme") || "vintage");
 };
-
-window.onEnigma3DKeyClick = (ch) => {
-  handleKeyPress(ch, true);
+window.onEnigma3DKeyClick = (ch) => handleKeyPress(ch, true);
+window.onEnigma3DRotorClick = (slot, dir) => {
+  if (slot === "greek") state.greekPosition = mod(state.greekPosition + dir, 26);
+  else state.positions[slot] = mod(state.positions[slot] + dir, 26);
+  sfx.playKeyClack(1);
+  rebuildEngine();
 };
+window.onEnigma3DPlugClick = (ch) => togglePlugLetter(ch);
 
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.add("hidden"), 2400);
+  el._t = setTimeout(() => el.classList.add("hidden"), 2600);
 }
 
 function formatOutput(str) {
   if (!str) return "—";
-  const group5 = document.getElementById("chk-group5").checked;
-  return group5 ? str.replace(/(.{5})/g, "$1 ").trim() : str;
+  return document.getElementById("chk-group5").checked ? str.replace(/(.{5})/g, "$1 ").trim() : str;
 }
 
 function currentKeyLabel(posArr = state.positions, gPos = state.greekPosition) {
@@ -298,24 +310,170 @@ function restoreSavedKey(silent = false) {
 
 function rebuildEngine() {
   engine = new EnigmaEngine({
-    model: state.model,
-    rotorNames: state.rotorNames,
-    greekRotor: state.greekRotor,
-    reflectorName: state.reflector,
-    positions: state.positions,
-    greekPosition: state.greekPosition,
-    rings: state.rings,
-    greekRing: state.greekRing,
-    pairs: state.pairs,
+    model: state.model, rotorNames: state.rotorNames, greekRotor: state.greekRotor,
+    reflectorName: state.reflector, positions: state.positions, greekPosition: state.greekPosition,
+    rings: state.rings, greekRing: state.greekRing, pairs: state.pairs,
   });
   renderRotorDisplays();
-  renderCircuit();
+  renderCockpitHUD();
+  renderCircuit(state.lastTrace);
   sync3D();
 }
 
 // ============================================================================
-// ROTORS 2D, ENCOCHES & CIRCUIT SVG
+// CONSTRUCTION DES ÉTAPES PÉDAGOGIQUES (MODE PAS-À-PAS FIGÉ + FORMULES)
 // ============================================================================
+function buildStageDescriptors(trace) {
+  if (!trace) return [];
+  const isM4 = trace.model === "M4";
+  const pos = trace.positionsSnapshot || state.positions;
+  const rng = trace.ringsSnapshot || state.rings;
+  const rotorFormula = (label, rName, inCh, outCh, p, r, isFwd) => {
+    const shift = mod(p - r, 26);
+    const iVal = idxOf(inCh);
+    const ent = mod(iVal + shift, 26);
+    return `<strong>${label} (${rName})</strong> : <code>${inCh} → ${outCh}</code><br/>Décalage = (pos ${chOf(p)} − bague ${chOf(r)}) = <code>+${shift}</code><br/>Contact interne : <code>(${iVal} + ${shift}) mod 26 = ${ent} (${chOf(ent)})</code> ${isFwd ? "→ câblage aller" : "→ câblage inverse"}`;
+  };
+
+  const stages = [
+    {
+      tag: `PB:${trace.steps.pbIn}`, kind: "fwd",
+      html: `<strong>Touche ${trace.input} → Steckerbrett</strong> : <code>${trace.input} → ${trace.steps.pbIn}</code><br/>${trace.input === trace.steps.pbIn ? "Aucun câble sur cette lettre : le courant file vers l'ETW." : "Échangée par un câble physique sur le Steckerbrett !"}`
+    },
+    {
+      tag: `D:${trace.steps.rFwd}`, kind: "fwd",
+      html: rotorFormula("Rotor Droit (Aller)", state.rotorNames[2], trace.steps.pbIn, trace.steps.rFwd, pos[2], rng[2], true)
+    },
+    {
+      tag: `M:${trace.steps.mFwd}`, kind: "fwd",
+      html: rotorFormula("Rotor Milieu (Aller)", state.rotorNames[1], trace.steps.rFwd, trace.steps.mFwd, pos[1], rng[1], true)
+    },
+    {
+      tag: `G:${trace.steps.lFwd}`, kind: "fwd",
+      html: rotorFormula("Rotor Gauche (Aller)", state.rotorNames[0], trace.steps.mFwd, trace.steps.lFwd, pos[0], rng[0], true)
+    },
+  ];
+
+  if (isM4) {
+    stages.push({
+      tag: `4e:${trace.steps.gFwd}`, kind: "fwd",
+      html: rotorFormula("4e Rotor M4 (Aller)", state.greekRotor, trace.steps.lFwd, trace.steps.gFwd, trace.greekPosSnapshot, trace.greekRingSnapshot, true)
+    });
+  }
+
+  const refIn = isM4 ? trace.steps.gFwd : trace.steps.lFwd;
+  stages.push({
+    tag: `UKW:${trace.steps.ref}`, kind: "ref",
+    html: `<strong>Réflecteur (${state.reflector})</strong> : <code>${refIn} ↔ ${trace.steps.ref}</code><br/>Renvoie le signal dans les rotors en sens inverse. Comme <code>UKW(x) ≠ x</code>, une lettre ne peut jamais se coder en elle-même !`
+  });
+
+  if (isM4) {
+    stages.push({
+      tag: `4e⁻¹:${trace.steps.gBwd}`, kind: "bwd",
+      html: rotorFormula("4e Rotor M4 (Retour)", state.greekRotor, trace.steps.ref, trace.steps.gBwd, trace.greekPosSnapshot, trace.greekRingSnapshot, false)
+    });
+  }
+
+  const lBwdIn = isM4 ? trace.steps.gBwd : trace.steps.ref;
+  stages.push(
+    {
+      tag: `G⁻¹:${trace.steps.lBwd}`, kind: "bwd",
+      html: rotorFormula("Rotor Gauche (Retour)", state.rotorNames[0], lBwdIn, trace.steps.lBwd, pos[0], rng[0], false)
+    },
+    {
+      tag: `M⁻¹:${trace.steps.mBwd}`, kind: "bwd",
+      html: rotorFormula("Rotor Milieu (Retour)", state.rotorNames[1], trace.steps.lBwd, trace.steps.mBwd, pos[1], rng[1], false)
+    },
+    {
+      tag: `D⁻¹:${trace.steps.rBwd}`, kind: "bwd",
+      html: rotorFormula("Rotor Droit (Retour)", state.rotorNames[2], trace.steps.mBwd, trace.steps.rBwd, pos[2], rng[2], false)
+    },
+    {
+      tag: `Lampe:${trace.output}`, kind: "bwd",
+      html: `<strong>Stecker Retour → Lampe ${trace.output}</strong> : <code>${trace.steps.rBwd} → ${trace.output}</code><br/>Le courant allume l'ampoule <strong>${trace.output}</strong> !`
+    }
+  );
+  return stages;
+}
+
+function updateStepInspector() {
+  const detailEl = document.getElementById("hud-step-detail");
+  const chainEl = document.getElementById("hud-chain");
+  const badgeEl = document.getElementById("step-badge");
+
+  if (!state.lastTrace) {
+    detailEl.innerHTML = "Appuyez sur une touche (clavier ou 3D) pour illuminer les fils internes.";
+    chainEl.innerHTML = "";
+    return;
+  }
+
+  const stages = buildStageDescriptors(state.lastTrace);
+  const idx = state.stepMode ? Math.max(0, Math.min(stages.length - 1, state.currentStepIdx)) : stages.length - 1;
+  state.currentStepIdx = idx;
+
+  badgeEl.textContent = `Étape ${idx + 1} / ${stages.length}`;
+  detailEl.innerHTML = state.stepMode
+    ? stages[idx].html
+    : `<strong>Circuit complet :</strong> <code>${state.lastTrace.input} → ${state.lastTrace.output}</code><br/>${state.lastTrace.doubleStep ? "⚡ <strong>Double-stepping déclenché !</strong> Les 3 rotors ont tourné ensemble." : `Rotors avancés : ${state.lastTrace.movedCount}`}`;
+
+  chainEl.innerHTML = stages.map((s, i) => {
+    const cls = `cp-node ${s.kind} ${state.stepMode && i === idx ? "focus" : ""}`;
+    return `<span class="${cls}">${s.tag}</span>`;
+  }).join("");
+
+  if (window.Enigma3D) {
+    window.Enigma3D.animateSignal(state.lastTrace, get3DCfg(), state.stepMode ? idx : null);
+  }
+}
+
+// ============================================================================
+// RENDU HUD COCKPIT + ROTORS 2D + CIRCUIT 2D
+// ============================================================================
+function renderCockpitHUD() {
+  const container = document.getElementById("hud-rotors-mini");
+  const rows = [];
+  if (state.model === "M4") {
+    rows.push({ slot: "greek", label: state.greekRotor.slice(0, 4), pos: chOf(state.greekPosition), atNotch: false });
+  }
+  for (let i = 0; i < 3; i++) {
+    rows.push({
+      slot: i,
+      label: `${["G","M","D"][i]}:${state.rotorNames[i]}`,
+      pos: chOf(state.positions[i]),
+      atNotch: engine.rotors[i].atNotch(),
+    });
+  }
+  container.innerHTML = rows.map((r) => `
+    <div class="cp-rotor-row">
+      <span class="cp-rotor-name">${r.label}</span>
+      <div class="cp-rotor-ctl">
+        <button class="cp-mini-btn" data-hud-slot="${r.slot}" data-hud-dir="-1">−</button>
+        <span class="cp-pos-box ${r.atNotch ? "notch" : ""}">${r.pos}</span>
+        <button class="cp-mini-btn" data-hud-slot="${r.slot}" data-hud-dir="1">+</button>
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll("[data-hud-slot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const s = btn.dataset.hudSlot === "greek" ? "greek" : parseInt(btn.dataset.hudSlot, 10);
+      const d = parseInt(btn.dataset.hudDir, 10);
+      window.onEnigma3DRotorClick(s, d);
+    });
+  });
+
+  document.getElementById("hud-pb-count").textContent = state.pairs.length;
+  const pbMini = document.getElementById("hud-pairs-mini");
+  pbMini.innerHTML = state.pairs.length
+    ? state.pairs.map(([a, b], idx) =>
+        `<span class="cp-pair-pill" style="background:${PAIR_COLORS[idx % PAIR_COLORS.length]}" data-pb-rm="${a}">${a}-${b}</span>`
+      ).join("")
+    : `<span class="cp-hint">Aucun câble branché</span>`;
+  pbMini.querySelectorAll("[data-pb-rm]").forEach((el) => {
+    el.addEventListener("click", () => togglePlugLetter(el.dataset.pbRm));
+  });
+}
+
 function populateRotorSelectors() {
   const available = state.model === "M4"
     ? ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
@@ -402,7 +560,7 @@ function renderCircuit(trace = null) {
     `;
   });
 
-  if (trace) {
+  if (trace && trace.model === state.model) {
     const lastIdx = blocks.length - 1;
     const fwdVals = isM4
       ? [trace.input, trace.steps.pbIn, trace.steps.rFwd, trace.steps.mFwd, trace.steps.lFwd, trace.steps.gFwd]
@@ -418,7 +576,6 @@ function renderCircuit(trace = null) {
       <circle cx="${kb.x + kb.w / 2}" cy="156" r="17" fill="#f0b429" stroke="#fff3c4" stroke-width="2" />
       <text x="${kb.x + kb.w / 2}" y="161" fill="#111" font-size="14" font-weight="900" text-anchor="middle">${trace.output}</text>
     `;
-
     for (let i = lastIdx; i > 0; i--) {
       const x1 = blocks[i].x, x2 = blocks[i - 1].x + blocks[i - 1].w;
       html += `
@@ -439,7 +596,6 @@ function renderCircuit(trace = null) {
         <text x="${(x1 + x2) / 2}" y="176" fill="#38bdf8" font-size="13" font-weight="900" text-anchor="middle">${bwdVals[i]}</text>
       `;
     }
-
     document.getElementById("trace-summary").textContent = isM4
       ? `${trace.input} → PB:${trace.steps.pbIn} → D:${trace.steps.rFwd} → M:${trace.steps.mFwd} → G:${trace.steps.lFwd} → 4e:${trace.steps.gFwd} → UKW:${trace.steps.ref} → 4e⁻¹:${trace.steps.gBwd} → G⁻¹:${trace.steps.lBwd} → M⁻¹:${trace.steps.mBwd} → D⁻¹:${trace.steps.rBwd} → ${trace.output}`
       : `${trace.input} → PB:${trace.steps.pbIn} → D:${trace.steps.rFwd} → M:${trace.steps.mFwd} → G:${trace.steps.lFwd} → UKW:${trace.steps.ref} → G⁻¹:${trace.steps.lBwd} → M⁻¹:${trace.steps.mBwd} → D⁻¹:${trace.steps.rBwd} → ${trace.output}`;
@@ -448,7 +604,7 @@ function renderCircuit(trace = null) {
 }
 
 // ============================================================================
-// CLAVIER 2D, LAMPBOARD 2D & FRAPPE SYNCHRONISÉE AVEC LA 3D
+// CLAVIER, FRAPPE & STECKERBRETT
 // ============================================================================
 function buildKeyboards() {
   const lampboard = document.getElementById("lampboard");
@@ -472,26 +628,18 @@ let keyReleaseTimer = null, dsBadgeTimer = null;
 
 function handleKeyPress(ch, appendToOutput = true) {
   const trace = engine.encryptLetter(ch);
+  state.lastTrace = trace;
+  state.currentStepIdx = 0;
+
   sfx.playKeyClack(trace.movedCount);
   renderRotorDisplays();
+  renderCockpitHUD();
   renderCircuit(trace);
 
   document.getElementById("hud-in").textContent = trace.input;
   document.getElementById("hud-out").textContent = trace.output;
 
-  if (window.Enigma3D) {
-    window.Enigma3D.animateSignal(trace, {
-      model: state.model,
-      rotorNames: state.rotorNames,
-      greekRotor: state.greekRotor,
-      reflector: state.reflector,
-      positions: state.positions,
-      greekPosition: state.greekPosition,
-      rings: state.rings,
-      greekRing: state.greekRing,
-      pairs: state.pairs,
-    });
-  }
+  updateStepInspector();
 
   if (trace.doubleStep) {
     const badge = document.getElementById("step-event-badge");
@@ -515,15 +663,11 @@ function handleKeyPress(ch, appendToOutput = true) {
   const lampEl = document.getElementById(`lamp-${trace.output}`);
   if (keyEl) keyEl.classList.add("pressed");
   if (lampEl) lampEl.classList.add("lit");
-
   clearTimeout(keyReleaseTimer);
   keyReleaseTimer = setTimeout(() => { if (keyEl) keyEl.classList.remove("pressed"); }, 220);
   return trace;
 }
 
-// ============================================================================
-// STECKERBRETT 2D + SYNCHRO CÂBLES 3D
-// ============================================================================
 function renderPlugboard() {
   const grid = document.getElementById("plugboard-grid");
   const list = document.getElementById("plugboard-pairs");
@@ -534,8 +678,7 @@ function renderPlugboard() {
     const col = PAIR_COLORS[idx % PAIR_COLORS.length];
     colorMap[a] = col; colorMap[b] = col;
     const chip = document.createElement("span");
-    chip.className = "pair-chip";
-    chip.style.background = col;
+    chip.className = "pair-chip"; chip.style.background = col;
     chip.textContent = `${a}↔${b} ✕`;
     chip.addEventListener("click", () => togglePlugLetter(a));
     list.appendChild(chip);
@@ -557,6 +700,7 @@ function renderPlugboard() {
     grid.appendChild(rDiv);
   });
 
+  renderCockpitHUD();
   requestAnimationFrame(drawPlugboardCables);
   sync3D();
 }
@@ -591,20 +735,24 @@ function togglePlugLetter(ch) {
   const existingIdx = state.pairs.findIndex(([a, b]) => a === ch || b === ch);
   if (existingIdx !== -1) {
     state.pairs.splice(existingIdx, 1); state.selectedPbLetter = null; sfx.playPlugClick(false);
+    showToast(`🔌 Câble retiré (${ch})`);
   } else if (state.selectedPbLetter === null) {
     state.selectedPbLetter = ch; sfx.playPlugClick(true);
+    showToast(`🔌 Douille ${ch} sélectionnée : cliquez sur une 2e lettre`);
   } else if (state.selectedPbLetter === ch) {
     state.selectedPbLetter = null;
   } else if (state.pairs.length < 13) {
-    state.pairs.push([state.selectedPbLetter, ch]); state.selectedPbLetter = null; sfx.playPlugClick(true);
+    const pair = [state.selectedPbLetter, ch];
+    state.pairs.push(pair); state.selectedPbLetter = null; sfx.playPlugClick(true);
+    showToast(`🔌 Câble branché : ${pair[0]} ↔ ${pair[1]}`);
   }
   engine.setPlugboard(state.pairs);
   renderPlugboard();
-  renderCircuit();
+  renderCircuit(state.lastTrace);
 }
 
 // ============================================================================
-// CHIFFREMENT / DÉCHIFFREMENT & ANIMATION 3D PAS-À-PAS
+// CHIFFREMENT / DÉCHIFFREMENT & ANIMATION 3D
 // ============================================================================
 function stopAnimation() {
   if (state.animTimer) {
@@ -628,14 +776,16 @@ function runEncrypt() {
   }
   state.lastBatchPlain = clean;
   state.lastBatchCipher = state.tapeOut;
+  state.lastTrace = lastTrace;
 
   sfx.playKeyClack(2);
   renderRotorDisplays();
+  renderCockpitHUD();
   if (lastTrace) {
     renderCircuit(lastTrace);
     document.getElementById("hud-in").textContent = lastTrace.input;
     document.getElementById("hud-out").textContent = lastTrace.output;
-    if (window.Enigma3D) window.Enigma3D.animateSignal(lastTrace, state);
+    updateStepInspector();
   }
   document.getElementById("tape-in").textContent = state.tapeIn;
   document.getElementById("tape-out").textContent = formatOutput(state.tapeOut);
@@ -656,13 +806,15 @@ function runDecrypt() {
     state.tapeIn += ch;
     state.tapeOut += lastTrace.output;
   }
+  state.lastTrace = lastTrace;
   sfx.playKeyClack(2);
   renderRotorDisplays();
+  renderCockpitHUD();
   if (lastTrace) {
     renderCircuit(lastTrace);
     document.getElementById("hud-in").textContent = lastTrace.input;
     document.getElementById("hud-out").textContent = lastTrace.output;
-    if (window.Enigma3D) window.Enigma3D.animateSignal(lastTrace, state);
+    updateStepInspector();
   }
   document.getElementById("tape-in").textContent = state.tapeIn;
   document.getElementById("tape-out").textContent = formatOutput(state.tapeOut);
@@ -673,6 +825,7 @@ function runStepAnimation() {
   if (state.animTimer) return stopAnimation();
   const clean = normalizeFrenchText(document.getElementById("msg-input").value);
   if (!clean) return showToast("Saisissez un message dans la barre pour l'animer en 3D !");
+  if (state.stepMode) toggleStepMode(false);
   saveCurrentKey(true);
   state.tapeIn = ""; state.tapeOut = "";
   document.getElementById("tape-in").textContent = "";
@@ -688,8 +841,24 @@ function runStepAnimation() {
   }, delay);
 }
 
+function toggleStepMode(forceVal = null) {
+  state.stepMode = forceVal !== null ? forceVal : !state.stepMode;
+  const btn = document.getElementById("btn-step-mode");
+  btn.classList.toggle("active", state.stepMode);
+  btn.textContent = state.stepMode ? "🔬 Pas-à-pas figé : ON" : "🔬 Pas-à-pas figé : OFF";
+  document.getElementById("btn-step-prev").classList.toggle("hidden", !state.stepMode);
+  document.getElementById("btn-step-next").classList.toggle("hidden", !state.stepMode);
+  document.getElementById("step-badge").classList.toggle("hidden", !state.stepMode);
+  if (state.stepMode && !state.lastTrace) {
+    handleKeyPress("A", true);
+  } else {
+    state.currentStepIdx = 0;
+    updateStepInspector();
+  }
+}
+
 // ============================================================================
-// PRÉRÉGLAGES & PARTAGE URL
+// PRÉRÉGLAGES, PARTAGE URL (#cfg=...) & LIEN DÉFI SECRET (#mission=...)
 // ============================================================================
 function applyPreset(name) {
   stopAnimation();
@@ -702,7 +871,7 @@ function applyPreset(name) {
     state.positions = [idxOf("A"), idxOf("D"), idxOf("U")]; state.rings = [0, 0, 0]; state.pairs = [];
     document.getElementById("msg-input").value = "AAAA";
     if (window.Enigma3D) window.Enigma3D.setCameraPreset("rotors");
-    showToast("⚡ Cliquez sur « Animer en 3D » pour voir les rotors passer ADU → ADV → AEW → BFX !");
+    showToast("⚡ Cliquez sur « Animer en 3D » pour voir les cliquets & rotors ADU → ADV → AEW → BFX !");
   } else if (name === "barbarossa") {
     state.model = "I"; state.rotorNames = ["II", "IV", "V"]; state.reflector = "UKW-B";
     state.positions = [idxOf("B"), idxOf("L"), idxOf("A")]; state.rings = [idxOf("B"), idxOf("U"), idxOf("L")];
@@ -753,34 +922,280 @@ function encodeConfigToUrl() {
   };
   const b64 = btoa(JSON.stringify(payload));
   const url = `${window.location.origin}${window.location.pathname}#cfg=${b64}`;
-  navigator.clipboard.writeText(url).then(
-    () => showToast("🔗 Lien de configuration copié !"),
-    () => showToast("Lien généré dans la barre d'adresse.")
-  );
+  navigator.clipboard.writeText(url).then(() => showToast("🔗 Lien de configuration copié !"), () => showToast("Lien généré !"));
   window.location.hash = `cfg=${b64}`;
 }
 
-function loadConfigFromUrl() {
+function createSecretMissionUrl() {
+  const plain = normalizeFrenchText(document.getElementById("msg-input").value) || "WETTERBERICHTNORMANDIE";
+  const crib = plain.slice(0, Math.min(10, Math.max(5, Math.floor(plain.length * 0.5))));
+  const secretPos = [...state.positions];
+  const m = new EnigmaEngine({
+    model: "I", rotorNames: state.rotorNames, reflectorName: state.reflector.replace(" thin", ""),
+    positions: secretPos, rings: state.rings, pairs: state.pairs,
+  });
+  const cipher = m.processText(plain);
+  const payload = {
+    r: state.rotorNames, u: state.reflector.replace(" thin", ""),
+    rg: state.rings, pb: state.pairs.map((x) => x.join("")),
+    ct: cipher, cb: crib, sp: secretPos.map(chOf).join("")
+  };
+  const url = `${window.location.origin}${window.location.pathname}#mission=${btoa(JSON.stringify(payload))}`;
+  navigator.clipboard.writeText(url).then(
+    () => showToast(`🎯 Lien Défi Secret copié ! (Indice : "${crib}")`),
+    () => showToast("🎯 Lien Défi Secret prêt dans l'URL !")
+  );
+  window.location.hash = `mission=${btoa(JSON.stringify(payload))}`;
+}
+
+function loadFromUrlHash() {
   const hash = window.location.hash;
-  if (!hash.startsWith("#cfg=")) return;
-  try {
-    const cfg = JSON.parse(atob(hash.slice(5)));
-    if (cfg.m === "I" || cfg.m === "M4") state.model = cfg.m;
-    if (Array.isArray(cfg.r) && cfg.r.length === 3) state.rotorNames = cfg.r;
-    if (cfg.g) state.greekRotor = cfg.g;
-    if (cfg.u) state.reflector = cfg.u;
-    if (Array.isArray(cfg.p) && cfg.p.length === 3) state.positions = cfg.p;
-    if (typeof cfg.gp === "number") state.greekPosition = cfg.gp;
-    if (Array.isArray(cfg.rg) && cfg.rg.length === 3) state.rings = cfg.rg;
-    if (typeof cfg.grg === "number") state.greekRing = cfg.grg;
-    if (Array.isArray(cfg.pb)) state.pairs = cfg.pb.map((s) => [s[0], s[1]]);
-    showToast("🔗 Configuration chargée depuis le lien !");
-  } catch (_) {}
+  if (hash.startsWith("#cfg=")) {
+    try {
+      const cfg = JSON.parse(atob(hash.slice(5)));
+      if (cfg.m === "I" || cfg.m === "M4") state.model = cfg.m;
+      if (Array.isArray(cfg.r) && cfg.r.length === 3) state.rotorNames = cfg.r;
+      if (cfg.g) state.greekRotor = cfg.g;
+      if (cfg.u) state.reflector = cfg.u;
+      if (Array.isArray(cfg.p) && cfg.p.length === 3) state.positions = cfg.p;
+      if (typeof cfg.gp === "number") state.greekPosition = cfg.gp;
+      if (Array.isArray(cfg.rg) && cfg.rg.length === 3) state.rings = cfg.rg;
+      if (typeof cfg.grg === "number") state.greekRing = cfg.grg;
+      if (Array.isArray(cfg.pb)) state.pairs = cfg.pb.map((s) => [s[0], s[1]]);
+      showToast("🔗 Configuration chargée depuis le lien !");
+    } catch (_) {}
+  } else if (hash.startsWith("#mission=")) {
+    try {
+      const ms = JSON.parse(atob(hash.slice(9)));
+      state.model = "I";
+      state.rotorNames = ms.r || ["I","II","III"];
+      state.reflector = ms.u || "UKW-B";
+      state.rings = ms.rg || [0,0,0];
+      state.pairs = (ms.pb || []).map((s) => [s[0], s[1]]);
+      state.positions = [0, 0, 0]; // On masque la vraie position !
+      setTimeout(() => {
+        document.getElementById("crib-cipher").value = ms.ct || "";
+        document.getElementById("crib-word").value = ms.cb || "";
+        document.getElementById("challenge-desc").innerHTML =
+          `🎯 <strong>MISSION SECRÈTE REÇUE !</strong> Un correspondant vous a envoyé un message intercepté avec l'indice (crib) <code>${ms.cb}</code>. Lancez la Bombe pour trouver sa clé secrète !`;
+        switchTab("cryptanalysis");
+        previewCribAlignments();
+        startMissionTimer(ms.sp || "");
+      }, 200);
+    } catch (_) {}
+  }
 }
 
 // ============================================================================
-// LABO CRYPTANALYSE (REJEWSKI, BOMBE/CRIB, FRÉQUENCES/IC, DÉFI CHRONO)
+// LABO CRYPTANALYSE : GRAPHE DE TURING (MENU), BOMBE, REJEWSKI, IC, CHRONO
 // ============================================================================
+function renderTuringMenuGraph(ct, cb, offset) {
+  const wrap = document.getElementById("turing-menu-wrap");
+  const svg = document.getElementById("turing-menu-svg");
+  const info = document.getElementById("turing-menu-info");
+  if (offset === null || offset === undefined) { wrap.classList.add("hidden"); return; }
+
+  const edges = [];
+  const adj = {};
+  const nodesSet = new Set();
+
+  for (let j = 0; j < cb.length; j++) {
+    const a = ct[offset + j];
+    const b = cb[j];
+    const posNum = offset + j + 1;
+    edges.push({ a, b, posNum, inCycle: false });
+    nodesSet.add(a); nodesSet.add(b);
+    if (!adj[a]) adj[a] = [];
+    if (!adj[b]) adj[b] = [];
+    adj[a].push({ to: b, edgeIdx: j });
+    adj[b].push({ to: a, edgeIdx: j });
+  }
+
+  // Détection des arêtes appartenant à au moins un cycle (boucle fermée de Turing)
+  edges.forEach((e, idx) => {
+    // BFS de e.a vers e.b sans emprunter l'arête idx
+    const q = [e.a];
+    const vis = new Set([e.a]);
+    while (q.length > 0) {
+      const cur = q.shift();
+      if (cur === e.b) { e.inCycle = true; break; }
+      for (const nb of (adj[cur] || [])) {
+        if (nb.edgeIdx === idx) continue;
+        if (!vis.has(nb.to)) { vis.add(nb.to); q.push(nb.to); }
+      }
+    }
+  });
+
+  const nodes = [...nodesSet].sort();
+  const N = nodes.length;
+  const cx = 440, cy = 150, rx = 310, ry = 105;
+  const coords = {};
+  nodes.forEach((ch, i) => {
+    const ang = (i / N) * Math.PI * 2 - Math.PI / 2;
+    coords[ch] = { x: cx + rx * Math.cos(ang), y: cy + ry * Math.sin(ang) };
+  });
+
+  const cycleEdgesCount = edges.filter((e) => e.inCycle).length;
+  info.textContent = `Alignement #${offset} · ${N} lettres · ${edges.length} liaisons · ${cycleEdgesCount} arête(s) en boucle fermée`;
+
+  let html = "";
+  edges.forEach((e) => {
+    const p1 = coords[e.a], p2 = coords[e.b];
+    const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+    const col = e.inCycle ? "#f0b429" : "#4b6280";
+    const sw = e.inCycle ? 3 : 1.6;
+    html += `
+      <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${col}" stroke-width="${sw}" opacity="${e.inCycle ? 0.95 : 0.65}" />
+      <rect x="${mx - 12}" y="${my - 9}" width="24" height="16" rx="4" fill="#0d1117" stroke="${col}" stroke-width="1" />
+      <text x="${mx}" y="${my + 3}" fill="${e.inCycle ? "#ffd670" : "#94a3b8"}" font-size="10" font-family="monospace" font-weight="800" text-anchor="middle">${e.posNum}</text>
+    `;
+  });
+
+  nodes.forEach((ch) => {
+    const p = coords[ch];
+    const hasCycle = (adj[ch] || []).some((nb) => edges[nb.edgeIdx].inCycle);
+    html += `
+      <circle cx="${p.x}" cy="${p.y}" r="18" fill="${hasCycle ? "#2c2210" : "#151c28"}" stroke="${hasCycle ? "#ffd670" : "#38bdf8"}" stroke-width="2.2" />
+      <text x="${p.x}" y="${p.y + 5}" fill="#f8fafc" font-size="14" font-family="monospace" font-weight="900" text-anchor="middle">${ch}</text>
+    `;
+  });
+
+  svg.innerHTML = html;
+  wrap.classList.remove("hidden");
+}
+
+function previewCribAlignments() {
+  const ct = normalizeFrenchText(document.getElementById("crib-cipher").value);
+  const cb = normalizeFrenchText(document.getElementById("crib-word").value);
+  const box = document.getElementById("crib-align-box");
+  if (!ct || !cb || cb.length > ct.length) {
+    box.classList.add("hidden");
+    document.getElementById("turing-menu-wrap").classList.add("hidden");
+    return [];
+  }
+  const valid = []; let rowsHtml = "";
+  for (let off = 0; off <= ct.length - cb.length; off++) {
+    let clashes = 0, rendered = "";
+    for (let j = 0; j < cb.length; j++) {
+      if (ct[off + j] === cb[j]) { clashes++; rendered += `<span class="clash">${cb[j]}</span>`; }
+      else rendered += cb[j];
+    }
+    if (clashes === 0) valid.push(off);
+    rowsHtml += `<div class="align-row ${clashes === 0 ? "clickable" : ""}" data-align-off="${off}">
+      <span class="${clashes === 0 ? "align-ok" : "align-bad"}">${clashes === 0 ? "✅ VALIDE (Voir Menu)" : "❌ " + clashes + " choc(s)"}</span>
+      <span>Décalage ${String(off).padStart(2, "0")} :</span>
+      <span>${ct.slice(off, off + cb.length)} / ${rendered}</span>
+    </div>`;
+  }
+  box.innerHTML = rowsHtml;
+  box.classList.remove("hidden");
+
+  box.querySelectorAll(".align-row.clickable").forEach((row) => {
+    row.addEventListener("click", () => renderTuringMenuGraph(ct, cb, parseInt(row.dataset.alignOff, 10)));
+  });
+
+  if (valid.length > 0) renderTuringMenuGraph(ct, cb, valid[0]);
+  else document.getElementById("turing-menu-wrap").classList.add("hidden");
+  return valid;
+}
+
+function runCribAttack() {
+  const ct = normalizeFrenchText(document.getElementById("crib-cipher").value);
+  const cb = normalizeFrenchText(document.getElementById("crib-word").value);
+  const out = document.getElementById("crib-output");
+  const actions = document.getElementById("crib-hits-actions");
+  actions.innerHTML = "";
+  if (!ct || !cb || cb.length > ct.length) { out.textContent = "Saisissez un message chiffré au moins aussi long que le crib."; return; }
+
+  const validOffsets = previewCribAlignments();
+  if (validOffsets.length === 0) { out.textContent = "Aucun alignement possible : collisions E(x) = x partout !"; return; }
+
+  const t0 = performance.now();
+  const maxEnd = Math.max(...validOffsets) + cb.length;
+  const hits = [];
+  const m = new EnigmaEngine({
+    model: state.model, rotorNames: state.rotorNames, greekRotor: state.greekRotor,
+    reflectorName: state.reflector, positions: [0,0,0], greekPosition: state.greekPosition,
+    rings: state.rings, greekRing: state.greekRing, pairs: state.pairs,
+  });
+
+  for (let p0 = 0; p0 < 26; p0++) {
+    for (let p1 = 0; p1 < 26; p1++) {
+      for (let p2 = 0; p2 < 26; p2++) {
+        m.rotors[0].position = p0; m.rotors[1].position = p1; m.rotors[2].position = p2;
+        const prefix = m.processText(ct.slice(0, maxEnd));
+        for (const off of validOffsets) {
+          if (prefix.slice(off, off + cb.length) === cb) {
+            m.rotors[0].position = p0; m.rotors[1].position = p1; m.rotors[2].position = p2;
+            hits.push({ pos: chOf(p0) + chOf(p1) + chOf(p2), posArr: [p0,p1,p2], off, fullPlain: m.processText(ct) });
+          }
+        }
+      }
+    }
+  }
+
+  const ms = (performance.now() - t0).toFixed(0);
+  if (hits.length === 0) {
+    out.textContent = `Balayage terminé en ${ms} ms (${validOffsets.length} alignement(s) valide(s)).\nAucune correspondance avec les réglages actuels.`;
+    return;
+  }
+
+  renderTuringMenuGraph(ct, cb, hits[0].off);
+  const lines = hits.map((h) => `✅ Position trouvée : ${h.pos} (décalage ${h.off})\n   Message déchiffré : ${h.fullPlain}`);
+  out.textContent = `Bombe terminée en ${ms} ms ! (${validOffsets.length} alignement(s) sur 17 576 clés)\n\n` + lines.join("\n\n");
+
+  hits.slice(0, 3).forEach((h) => {
+    const b = document.createElement("button");
+    b.className = "btn cyan sm";
+    b.textContent = `⚙️ Appliquer la clé ${h.pos} sur la machine 3D`;
+    b.addEventListener("click", () => {
+      state.positions = [...h.posArr]; saveCurrentKey(true); rebuildEngine(); switchTab("simulator");
+      showToast(`Clé ${h.pos} appliquée sur la machine 3D !`);
+    });
+    actions.appendChild(b);
+  });
+
+  if (state.challenge.active && (!state.challenge.secretPos || hits.some((h) => h.pos === state.challenge.secretPos))) {
+    clearInterval(state.challenge.timerHandle);
+    const elapsed = ((Date.now() - state.challenge.startTime) / 1000).toFixed(1);
+    const foundPos = state.challenge.secretPos || hits[0].pos;
+    state.challenge.active = false;
+    const status = document.getElementById("challenge-status");
+    status.textContent = `🏆 CASSÉ EN ${elapsed}s ! (Clé ${foundPos})`;
+    status.classList.add("win");
+    showToast(`🏆 Bravo ! Code cassé en ${elapsed} secondes !`);
+  }
+}
+
+function startMissionTimer(secretPos, label = "mission") {
+  clearInterval(state.challenge.timerHandle);
+  state.challenge = { active: true, secretPos, startTime: Date.now(), timerHandle: null };
+  const status = document.getElementById("challenge-status");
+  status.classList.remove("win"); status.textContent = `En cours (${label})`;
+  state.challenge.timerHandle = setInterval(() => {
+    const sec = Math.floor((Date.now() - state.challenge.startTime) / 1000);
+    document.getElementById("challenge-timer").textContent = `⏱ ${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
+  }, 250);
+}
+
+function startChallenge(level) {
+  state.model = "I"; state.rotorNames = ["I", "II", "III"]; state.reflector = "UKW-B"; state.rings = [0,0,0];
+  state.pairs = level === "easy" ? [] : [["A","D"], ["F","T"], ["H","L"], ["J","K"], ["M","O"], ["Q","V"]];
+  syncSelectorsFromState(); renderPlugboard();
+
+  const randPos = [0,1,2].map(() => Math.floor(Math.random() * 26));
+  const secretPos = randPos.map(chOf).join("");
+  const plain = level === "hard" ? "XSIGNALXRADIOWETTERBERICHTVOMKANALXFIN" : "WETTERBERICHTVOMNORMANDIEXX";
+  const m = new EnigmaEngine({ model: "I", rotorNames: state.rotorNames, reflectorName: state.reflector, positions: randPos, rings: state.rings, pairs: state.pairs });
+
+  document.getElementById("crib-cipher").value = m.processText(plain);
+  document.getElementById("crib-word").value = "WETTERBERICHT";
+  document.getElementById("crib-hits-actions").innerHTML = "";
+  document.getElementById("crib-output").textContent = `Défi [${level.toUpperCase()}] lancé ! Le chronomètre tourne.`;
+  previewCribAlignments();
+  startMissionTimer(secretPos, level);
+}
+
 function computeRejewskiData(pairs) {
   const perms = [{}, {}, {}];
   for (const ch of ALPHABET) {
@@ -834,117 +1249,6 @@ Verdict : ${same ? "✅ IDENTIQUES ! Le Plugboard est totalement neutralisé." :
   }).join("");
 }
 
-function previewCribAlignments() {
-  const ct = normalizeFrenchText(document.getElementById("crib-cipher").value);
-  const cb = normalizeFrenchText(document.getElementById("crib-word").value);
-  const box = document.getElementById("crib-align-box");
-  if (!ct || !cb || cb.length > ct.length) { box.classList.add("hidden"); return []; }
-  const valid = []; let rowsHtml = "";
-  for (let off = 0; off <= ct.length - cb.length; off++) {
-    let clashes = 0, rendered = "";
-    for (let j = 0; j < cb.length; j++) {
-      if (ct[off + j] === cb[j]) { clashes++; rendered += `<span class="clash">${cb[j]}</span>`; }
-      else rendered += cb[j];
-    }
-    if (clashes === 0) valid.push(off);
-    rowsHtml += `<div class="align-row"><span class="${clashes === 0 ? "align-ok" : "align-bad"}">${clashes === 0 ? "✅ VALIDE" : "❌ " + clashes + " choc(s)"}</span><span>Décalage ${String(off).padStart(2, "0")} :</span><span>${ct.slice(off, off + cb.length)} / ${rendered}</span></div>`;
-  }
-  box.innerHTML = rowsHtml; box.classList.remove("hidden");
-  return valid;
-}
-
-function runCribAttack() {
-  const ct = normalizeFrenchText(document.getElementById("crib-cipher").value);
-  const cb = normalizeFrenchText(document.getElementById("crib-word").value);
-  const out = document.getElementById("crib-output");
-  const actions = document.getElementById("crib-hits-actions");
-  actions.innerHTML = "";
-  if (!ct || !cb || cb.length > ct.length) { out.textContent = "Saisissez un message chiffré au moins aussi long que le crib."; return; }
-
-  const validOffsets = previewCribAlignments();
-  if (validOffsets.length === 0) { out.textContent = "Aucun alignement possible : collisions E(x) = x partout !"; return; }
-
-  const t0 = performance.now();
-  const maxEnd = Math.max(...validOffsets) + cb.length;
-  const hits = [];
-  const m = new EnigmaEngine({
-    model: state.model, rotorNames: state.rotorNames, greekRotor: state.greekRotor,
-    reflectorName: state.reflector, positions: [0,0,0], greekPosition: state.greekPosition,
-    rings: state.rings, greekRing: state.greekRing, pairs: state.pairs,
-  });
-
-  for (let p0 = 0; p0 < 26; p0++) {
-    for (let p1 = 0; p1 < 26; p1++) {
-      for (let p2 = 0; p2 < 26; p2++) {
-        m.rotors[0].position = p0; m.rotors[1].position = p1; m.rotors[2].position = p2;
-        const prefix = m.processText(ct.slice(0, maxEnd));
-        for (const off of validOffsets) {
-          if (prefix.slice(off, off + cb.length) === cb) {
-            m.rotors[0].position = p0; m.rotors[1].position = p1; m.rotors[2].position = p2;
-            hits.push({ pos: chOf(p0) + chOf(p1) + chOf(p2), posArr: [p0,p1,p2], off, fullPlain: m.processText(ct) });
-          }
-        }
-      }
-    }
-  }
-
-  const ms = (performance.now() - t0).toFixed(0);
-  if (hits.length === 0) {
-    out.textContent = `Balayage terminé en ${ms} ms (${validOffsets.length} alignement(s) valide(s)).\nAucune correspondance avec les réglages actuels.`;
-    return;
-  }
-
-  const lines = hits.map((h) => `✅ Position trouvée : ${h.pos} (décalage ${h.off})\n   Message déchiffré : ${h.fullPlain}`);
-  out.textContent = `Bombe terminée en ${ms} ms ! (${validOffsets.length} alignement(s) sur 17 576 clés)\n\n` + lines.join("\n\n");
-
-  hits.slice(0, 3).forEach((h) => {
-    const b = document.createElement("button");
-    b.className = "btn cyan sm";
-    b.textContent = `⚙️ Appliquer la clé ${h.pos} sur la machine 3D`;
-    b.addEventListener("click", () => {
-      state.positions = [...h.posArr]; saveCurrentKey(true); rebuildEngine(); switchTab("simulator");
-      showToast(`Clé ${h.pos} appliquée sur la machine 3D !`);
-    });
-    actions.appendChild(b);
-  });
-
-  if (state.challenge.active && hits.some((h) => h.pos === state.challenge.secretPos)) {
-    clearInterval(state.challenge.timerHandle);
-    const elapsed = ((Date.now() - state.challenge.startTime) / 1000).toFixed(1);
-    state.challenge.active = false;
-    const status = document.getElementById("challenge-status");
-    status.textContent = `🏆 CASSÉ EN ${elapsed}s ! (Clé ${state.challenge.secretPos})`;
-    status.classList.add("win");
-    showToast(`🏆 Bravo ! Code cassé en ${elapsed} secondes !`);
-  }
-}
-
-function startChallenge(level) {
-  clearInterval(state.challenge.timerHandle);
-  state.model = "I"; state.rotorNames = ["I", "II", "III"]; state.reflector = "UKW-B"; state.rings = [0,0,0];
-  state.pairs = level === "easy" ? [] : [["A","D"], ["F","T"], ["H","L"], ["J","K"], ["M","O"], ["Q","V"]];
-  syncSelectorsFromState(); renderPlugboard();
-
-  const randPos = [0,1,2].map(() => Math.floor(Math.random() * 26));
-  const secretPos = randPos.map(chOf).join("");
-  const plain = level === "hard" ? "XSIGNALXRADIOWETTERBERICHTVOMKANALXFIN" : "WETTERBERICHTVOMNORMANDIEXX";
-  const m = new EnigmaEngine({ model: "I", rotorNames: state.rotorNames, reflectorName: state.reflector, positions: randPos, rings: state.rings, pairs: state.pairs });
-
-  document.getElementById("crib-cipher").value = m.processText(plain);
-  document.getElementById("crib-word").value = "WETTERBERICHT";
-  document.getElementById("crib-align-box").classList.add("hidden");
-  document.getElementById("crib-hits-actions").innerHTML = "";
-  document.getElementById("crib-output").textContent = `Défi [${level.toUpperCase()}] lancé ! Le chronomètre tourne.`;
-
-  state.challenge = { active: true, secretPos, startTime: Date.now(), timerHandle: null };
-  const status = document.getElementById("challenge-status");
-  status.classList.remove("win"); status.textContent = `En cours (${level})`;
-  state.challenge.timerHandle = setInterval(() => {
-    const sec = Math.floor((Date.now() - state.challenge.startTime) / 1000);
-    document.getElementById("challenge-timer").textContent = `⏱ ${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
-  }, 250);
-}
-
 function calcIC(text) {
   const n = text.length; if (n < 2) return 0;
   const counts = new Array(26).fill(0);
@@ -985,7 +1289,7 @@ function switchTab(tabName) {
 }
 
 // ============================================================================
-// INITIALISATION DOM
+// INITIALISATION DOM V4
 // ============================================================================
 document.addEventListener("DOMContentLoaded", () => {
   ["greek", "0", "1", "2"].forEach((slot) => {
@@ -1003,7 +1307,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  loadConfigFromUrl();
+  loadFromUrlHash();
   populateRotorSelectors();
   syncSelectorsFromState();
 
@@ -1015,15 +1319,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll(".step-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const slot = btn.dataset.slot, dir = parseInt(btn.dataset.dir, 10);
-      if (slot === "greek") state.greekPosition = mod(state.greekPosition + dir, 26);
-      else state.positions[parseInt(slot, 10)] = mod(state.positions[parseInt(slot, 10)] + dir, 26);
-      sfx.playKeyClack(1);
-      rebuildEngine();
+      const slot = btn.dataset.slot === "greek" ? "greek" : parseInt(btn.dataset.slot, 10);
+      window.onEnigma3DRotorClick(slot, parseInt(btn.dataset.dir, 10));
     });
   });
 
-  // Contrôles de la scène 3D
+  // Contrôles 3D V4 (Caméra, Écorché, Bloom, Couvercle, Ralenti, Orbite, Cockpit, Vue Éclatée, Pas-à-pas)
   document.querySelectorAll("[data-cam]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("[data-cam]").forEach((b) => b.classList.remove("active"));
@@ -1031,19 +1332,36 @@ document.addEventListener("DOMContentLoaded", () => {
       if (window.Enigma3D) window.Enigma3D.setCameraPreset(btn.dataset.cam);
     });
   });
+
   let cutawayOn = true;
   document.getElementById("btn-3d-cutaway").addEventListener("click", (e) => {
     cutawayOn = !cutawayOn;
     e.target.classList.toggle("active", cutawayOn);
-    e.target.textContent = cutawayOn ? "👁️ Écorché ON" : "📦 Capot fermé";
+    e.target.textContent = cutawayOn ? "👁️ Écorché" : "📦 Fermé";
     if (window.Enigma3D) window.Enigma3D.setCutaway(cutawayOn);
   });
+
+  let bloomOn = true;
+  document.getElementById("btn-3d-bloom").addEventListener("click", (e) => {
+    bloomOn = !bloomOn;
+    e.target.classList.toggle("active", bloomOn);
+    if (window.Enigma3D) window.Enigma3D.setBloom(bloomOn);
+  });
+
+  let lidOpen = true;
+  document.getElementById("btn-3d-lid").addEventListener("click", (e) => {
+    lidOpen = !lidOpen;
+    e.target.classList.toggle("active", lidOpen);
+    if (window.Enigma3D) window.Enigma3D.setLidOpen(lidOpen);
+  });
+
   let slowOn = false;
   document.getElementById("btn-3d-slowmo").addEventListener("click", (e) => {
     slowOn = !slowOn;
     e.target.classList.toggle("active", slowOn);
     if (window.Enigma3D) window.Enigma3D.setSlowMotion(slowOn);
   });
+
   let orbitOn = false;
   document.getElementById("btn-3d-orbit").addEventListener("click", (e) => {
     orbitOn = !orbitOn;
@@ -1051,10 +1369,44 @@ document.addEventListener("DOMContentLoaded", () => {
     if (window.Enigma3D) window.Enigma3D.setAutoRotate(orbitOn);
   });
 
-  // Modèle I / M4, Son, Thème
+  document.getElementById("btn-cockpit-mode").addEventListener("click", (e) => {
+    const card = document.getElementById("stage-3d-card");
+    const isFull = card.classList.toggle("cockpit-fullscreen");
+    e.target.classList.toggle("active", isFull);
+    e.target.textContent = isFull ? "↙️ Quitter Cockpit" : "🖥️ Cockpit";
+    requestAnimationFrame(() => { if (window.Enigma3D) window.Enigma3D.resize(); });
+  });
+
+  document.getElementById("explode-slider").addEventListener("input", (e) => {
+    const pct = parseInt(e.target.value, 10);
+    document.getElementById("explode-val").textContent = `${pct}%`;
+    if (window.Enigma3D) window.Enigma3D.setExplode(pct / 100);
+  });
+
+  document.getElementById("btn-step-mode").addEventListener("click", () => toggleStepMode());
+  document.getElementById("btn-step-prev").addEventListener("click", () => {
+    state.currentStepIdx = Math.max(0, state.currentStepIdx - 1);
+    updateStepInspector();
+  });
+  document.getElementById("btn-step-next").addEventListener("click", () => {
+    const maxS = buildStageDescriptors(state.lastTrace).length - 1;
+    state.currentStepIdx = Math.min(maxS, state.currentStepIdx + 1);
+    updateStepInspector();
+  });
+
+  let hudVisible = true;
+  document.getElementById("btn-toggle-hud").addEventListener("click", (e) => {
+    hudVisible = !hudVisible;
+    e.target.classList.toggle("active", hudVisible);
+    document.getElementById("hud-left-panel").classList.toggle("hidden", !hudVisible);
+    document.getElementById("hud-right-panel").classList.toggle("hidden", !hudVisible);
+  });
+
+  // Modèle I/M4, Son, Thème
   document.querySelectorAll(".pill-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.model = btn.dataset.model;
+      state.lastTrace = null;
       populateRotorSelectors(); syncSelectorsFromState(); saveCurrentKey(true); rebuildEngine();
       showToast(state.model === "M4" ? "⚓ Enigma M4 (4 rotors) chargée en 3D !" : "⚙️ Enigma I (3 rotors) chargée en 3D");
     });
@@ -1075,6 +1427,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll("[data-preset]").forEach((btn) => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
   document.getElementById("btn-share-url").addEventListener("click", encodeConfigToUrl);
+  document.getElementById("btn-create-mission").addEventListener("click", createSecretMissionUrl);
   document.getElementById("btn-save-key").addEventListener("click", () => saveCurrentKey(false));
   document.getElementById("btn-restore-key").addEventListener("click", () => restoreSavedKey(false));
   document.getElementById("btn-reset-pos").addEventListener("click", () => { state.positions = [0,0,0]; state.greekPosition = 0; rebuildEngine(); });
@@ -1106,14 +1459,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btn-pb-preset6").addEventListener("click", () => {
     state.pairs = [["A","D"], ["F","T"], ["H","L"], ["J","K"], ["M","O"], ["Q","V"]];
-    state.selectedPbLetter = null; sfx.playPlugClick(true); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit();
+    state.selectedPbLetter = null; sfx.playPlugClick(true); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit(state.lastTrace);
   });
   document.getElementById("btn-pb-preset10").addEventListener("click", () => {
     state.pairs = [["A","M"], ["F","I"], ["N","V"], ["P","S"], ["T","U"], ["W","Z"], ["B","G"], ["C","R"], ["D","K"], ["E","Y"]];
-    state.selectedPbLetter = null; sfx.playPlugClick(true); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit();
+    state.selectedPbLetter = null; sfx.playPlugClick(true); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit(state.lastTrace);
   });
   document.getElementById("btn-pb-clear").addEventListener("click", () => {
-    state.pairs = []; state.selectedPbLetter = null; sfx.playPlugClick(false); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit();
+    state.pairs = []; state.selectedPbLetter = null; sfx.playPlugClick(false); engine.setPlugboard(state.pairs); renderPlugboard(); renderCircuit(state.lastTrace);
   });
 
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => switchTab(tab.dataset.tab)));
@@ -1135,13 +1488,33 @@ document.addEventListener("DOMContentLoaded", () => {
     runFrequencyAnalysis(sample, m.processText(sample));
   });
 
+  // Clavier physique avec vrai maintien mécanique 3D (keydown / keyup) + Échap pour quitter Cockpit
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const card = document.getElementById("stage-3d-card");
+      if (card.classList.contains("cockpit-fullscreen")) {
+        card.classList.remove("cockpit-fullscreen");
+        document.getElementById("btn-cockpit-mode").classList.remove("active");
+        document.getElementById("btn-cockpit-mode").textContent = "🖥️ Cockpit";
+        if (window.Enigma3D) window.Enigma3D.resize();
+      }
+      return;
+    }
     const tag = document.activeElement.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (!document.getElementById("tab-simulator").classList.contains("active")) return;
+    if (e.repeat) return;
     const ch = e.key.toUpperCase();
     if (ch.length === 1 && ch >= "A" && ch <= "Z" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (window.Enigma3D) window.Enigma3D.setKeyHeld(ch, true);
       handleKeyPress(ch, true);
+    }
+  });
+
+  document.addEventListener("keyup", (e) => {
+    const ch = e.key.toUpperCase();
+    if (ch.length === 1 && ch >= "A" && ch <= "Z" && window.Enigma3D) {
+      window.Enigma3D.setKeyHeld(ch, false);
     }
   });
 

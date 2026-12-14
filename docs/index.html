@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Enigma Lab V3 — Simulateur 3D Écorché (I &amp; M4) · Cryptanalyse · Manim</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>Enigma Lab V4 — Simulateur 3D Écorché, Tringlerie &amp; Cryptanalyse</title>
+  <link rel="stylesheet" href="style.css?v=4" />
   <script type="importmap">
     {
       "imports": {
@@ -19,9 +19,9 @@
     <div class="brand">
       <div class="brand-row">
         <span class="badge" id="model-badge">ENIGMA I</span>
-        <h1>Enigma Lab <span class="ver">V3 · 3D</span></h1>
+        <h1>Enigma Lab <span class="ver">V4 · 3D PRO</span></h1>
       </div>
-      <p class="tagline">Simulateur 3D Écorché interactif (I &amp; M4 Kriegsmarine) · Fils internes illuminés · Audio mécanique · Cryptanalyse</p>
+      <p class="tagline">Vrais fils cuivre illuminés · Tringlerie &amp; cliquets 3D · Vue Éclatée · Bloom · Graphe de Turing</p>
     </div>
 
     <div class="topbar-controls">
@@ -34,14 +34,14 @@
     </div>
 
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="simulator">🕹️ Simulateur 3D &amp; Machine</button>
-      <button class="tab" data-tab="cryptanalysis">🕵️ Labo Cryptanalyse</button>
+      <button class="tab active" data-tab="simulator">🕹️ Simulateur 3D (Cockpit)</button>
+      <button class="tab" data-tab="cryptanalysis">🕵️ Labo Cryptanalyse &amp; Graphe de Turing</button>
       <button class="tab" data-tab="manim">🎬 Animations Manim</button>
     </nav>
   </header>
 
   <main class="container">
-    <!-- ==================== TAB 1 : SIMULATEUR 3D + CONTRÔLES ==================== -->
+    <!-- ==================== TAB 1 : SIMULATEUR 3D COCKPIT ==================== -->
     <section id="tab-simulator" class="tab-panel active">
 
       <!-- Barre de préréglages historiques & partage -->
@@ -55,66 +55,102 @@
           <button class="chip-btn accent" data-preset="random">🎲 Clé aléatoire</button>
         </div>
         <div class="preset-group">
-          <button id="btn-share-url" class="chip-btn">🔗 Copier le lien de config</button>
+          <button id="btn-share-url" class="chip-btn">🔗 Partager la config</button>
+          <button id="btn-create-mission" class="chip-btn accent">🎯 Lien Défi Secret</button>
         </div>
       </div>
 
-      <!-- ==================== SCÈNE 3D ÉCORCHÉ INTERACTIVE ==================== -->
-      <div class="stage-3d-card">
+      <!-- ==================== SCÈNE 3D ÉCORCHÉ COCKPIT ==================== -->
+      <div class="stage-3d-card" id="stage-3d-card">
         <div class="stage-3d-header">
           <div class="stage-title-group">
             <span class="live-dot"></span>
             <h2 id="chassis-title">CHIFFRIERMASCHINE ENIGMA I — VUE ÉCORCHÉ 3D</h2>
             <span id="step-event-badge" class="event-badge hidden">⚡ DOUBLE-STEPPING !</span>
           </div>
+
           <div class="camera-bar">
-            <button class="cam-btn active" data-cam="hero">🎥 Vue 3D Écorché</button>
-            <button class="cam-btn" data-cam="rotors">⚙️ Zoom Rotors</button>
-            <button class="cam-btn" data-cam="top">⬇️ Vue Dessus</button>
-            <button class="cam-btn" data-cam="stecker">🔌 Steckerbrett</button>
+            <button class="cam-btn active" data-cam="hero">🎥 Écorché 3D</button>
+            <button class="cam-btn" data-cam="rotors">⚙️ Rotors</button>
+            <button class="cam-btn" data-cam="mech">🔧 Tringlerie</button>
+            <button class="cam-btn" data-cam="top">⬇️ Dessus</button>
+            <button class="cam-btn" data-cam="stecker">🔌 Stecker</button>
             <span class="cam-sep"></span>
-            <button id="btn-3d-cutaway" class="cam-btn active" title="Rendre le capot transparent pour voir les fils internes">👁️ Écorché ON</button>
-            <button id="btn-3d-slowmo" class="cam-btn" title="Ralentir l'étincelle électrique dans les rotors">🐢 Ralenti signal</button>
-            <button id="btn-3d-orbit" class="cam-btn" title="Activer la rotation douce autour de la machine">🔄 Orbite</button>
+            <button id="btn-3d-cutaway" class="cam-btn active" title="Rendre le capot transparent">👁️ Écorché</button>
+            <button id="btn-3d-bloom" class="cam-btn active" title="Effet lumineux néon/incandescent">✨ Bloom</button>
+            <button id="btn-3d-lid" class="cam-btn active" title="Ouvrir ou fermer le couvercle en bois">🪵 Couvercle</button>
+            <button id="btn-3d-slowmo" class="cam-btn" title="Ralentir l'étincelle électrique">🐢 Ralenti</button>
+            <button id="btn-3d-orbit" class="cam-btn" title="Rotation douce autour de la machine">🔄 Orbite</button>
+            <button id="btn-cockpit-mode" class="cam-btn" title="Plein écran avec panneaux flottants">🖥️ Cockpit</button>
           </div>
         </div>
 
+        <!-- Barre secondaire 3D : Vue Éclatée & Pas-à-pas figé -->
+        <div class="stage-3d-subbar">
+          <div class="slider-group">
+            <label for="explode-slider">💥 Vue Éclatée :</label>
+            <input type="range" id="explode-slider" min="0" max="100" value="0" />
+            <span id="explode-val" class="mono-tag">0%</span>
+          </div>
+
+          <div class="stepper-group">
+            <button id="btn-step-mode" class="cam-btn" title="Figer le signal étape par étape pour étudier chaque rotor">🔬 Pas-à-pas figé : OFF</button>
+            <button id="btn-step-prev" class="cam-btn hidden">◀ Précédente</button>
+            <span id="step-badge" class="mono-tag hidden">Étape 1 / 10</span>
+            <button id="btn-step-next" class="cam-btn hidden">Suivante ▶</button>
+          </div>
+
+          <div class="hud-toggles">
+            <button id="btn-toggle-hud" class="cam-btn active">🎛️ Panneaux HUD</button>
+          </div>
+        </div>
+
+        <!-- Viewport 3D + Panneaux Cockpit Flottants -->
         <div class="stage-3d-viewport">
           <div id="enigma-3d-canvas" class="enigma-3d-canvas">
-            <div class="webgl-loading">Chargement du moteur 3D Enigma (rotors, 26 fils cuivre par rotor, lampes)…</div>
+            <div class="webgl-loading">Initialisation WebGL 3D (rotors, 26 fils cuivre, tringlerie, Bloom)…</div>
           </div>
 
-          <!-- HUD flottant bas-gauche : légende & instructions -->
-          <div class="hud-overlay hud-bottom-left">
-            <span class="hud-legend"><i class="dot gold"></i> Aller (Clavier → UKW)</span>
+          <!-- HUD FLOTTANT GAUCHE : Réglages express Rotors + Stecker -->
+          <aside class="cockpit-panel left" id="hud-left-panel">
+            <div class="cp-title">⚙️ ROTORS &amp; CLÉ</div>
+            <div class="cp-rotors-mini" id="hud-rotors-mini"></div>
+            <div class="cp-divider"></div>
+            <div class="cp-title">🔌 STECKERBRETT (<span id="hud-pb-count">4</span>/13)</div>
+            <div class="cp-pairs-mini" id="hud-pairs-mini"></div>
+            <div class="cp-hint">💡 Cliquez sur les <strong>molettes</strong> (Shift+clic = −1), les <strong>touches</strong> ou les <strong>douilles</strong> directement en 3D !</div>
+          </aside>
+
+          <!-- HUD FLOTTANT DROIT : Trajet en direct + Formule Pas-à-pas -->
+          <aside class="cockpit-panel right" id="hud-right-panel">
+            <div class="cp-title">⚡ TRAJET DU SIGNAL</div>
+            <div class="cp-io-box">
+              <div class="hud-pair"><span class="hud-small">ENTRÉE</span><strong id="hud-in">—</strong></div>
+              <span class="hud-arrow">→</span>
+              <div class="hud-pair"><span class="hud-small">LAMPE</span><strong id="hud-out" class="gold-txt">—</strong></div>
+            </div>
+            <div id="hud-step-detail" class="cp-step-box">Appuyez sur une touche (clavier ou 3D) pour illuminer les fils internes.</div>
+            <div id="hud-chain" class="cp-chain"></div>
+          </aside>
+
+          <!-- Légende bas-centre -->
+          <div class="hud-overlay hud-bottom-bar">
+            <span class="hud-legend"><i class="dot gold"></i> Aller (Or)</span>
             <span class="hud-legend"><i class="dot red"></i> Réflecteur</span>
-            <span class="hud-legend"><i class="dot cyan"></i> Retour (UKW → Lampe)</span>
-            <span class="hud-tip">🖱️ Glisser : pivoter · Molette : zoom · Cliquer sur une touche 3D ou taper au clavier !</span>
-          </div>
-
-          <!-- HUD flottant haut-droit : dernière lettre chiffrée -->
-          <div class="hud-overlay hud-top-right" id="hud-live-letter">
-            <div class="hud-pair">
-              <span class="hud-small">ENTRÉE</span>
-              <strong id="hud-in">—</strong>
-            </div>
-            <span class="hud-arrow">→</span>
-            <div class="hud-pair">
-              <span class="hud-small">LAMPE</span>
-              <strong id="hud-out" class="gold-txt">—</strong>
-            </div>
+            <span class="hud-legend"><i class="dot cyan"></i> Retour (Cyan)</span>
+            <span class="hud-tip">🖱️ Glisser : pivoter · Molette : zoom · Clic 3D : touches, rotors &amp; câbles</span>
           </div>
         </div>
 
-        <!-- Barre de commande rapide collée sous la 3D -->
+        <!-- Barre de chiffrement rapide collée sous la 3D -->
         <div class="quick-bar">
-          <input id="msg-input" type="text" placeholder="Tapez un message ici (ex: RENDEZ VOUS DEMAIN A L AUBE EN NORMANDIE) ou appuyez directement sur votre clavier…" />
+          <input id="msg-input" type="text" placeholder="Tapez un message ici (ex: RENDEZ VOUS DEMAIN A L AUBE EN NORMANDIE) ou appuyez sur votre clavier…" />
           <button id="btn-encrypt" class="btn primary">🔒 Chiffrer</button>
           <button id="btn-decrypt" class="btn cyan">🔓 Déchiffrer (auto-clé)</button>
           <button id="btn-animate" class="btn secondary">🎬 Animer en 3D</button>
           <select id="anim-speed" title="Vitesse de l'animation 3D">
-            <option value="900">Très lent (3D)</option>
-            <option value="500" selected>Pédagogique</option>
+            <option value="950">Très lent (3D)</option>
+            <option value="520" selected>Pédagogique</option>
             <option value="220">Normal</option>
             <option value="80">Rapide</option>
           </select>
@@ -135,17 +171,15 @@
         </div>
       </div>
 
-      <!-- ==================== CHÂSSIS DE RÉGLAGES COMPLET ==================== -->
+      <!-- ==================== PANNEAUX DÉTAILLÉS 2D SYNCHRONISÉS ==================== -->
       <div class="enigma-chassis">
-        <div class="screw tl"></div>
-        <div class="screw tr"></div>
-        <div class="screw bl"></div>
-        <div class="screw br"></div>
+        <div class="screw tl"></div><div class="screw tr"></div>
+        <div class="screw bl"></div><div class="screw br"></div>
 
         <!-- 1. Banc de Rotors & Réflecteur -->
         <div class="chassis-section">
           <div class="section-head">
-            <h2>1. Réglages des Rotors (Walzen) &amp; Réflecteur (Umkehrwalze)</h2>
+            <h2>1. Réglages Complets des Rotors (Walzen) &amp; Bagues (Ringstellung)</h2>
             <div class="btn-group">
               <button id="btn-save-key" class="btn secondary sm">📌 Mémoriser cette clé</button>
               <button id="btn-restore-key" class="btn secondary sm">⏪ Revenir à la clé (<span id="saved-key-label">AAA</span>)</button>
@@ -239,12 +273,12 @@
           <svg id="circuit-svg" viewBox="0 0 1040 220" preserveAspectRatio="xMidYMid meet"></svg>
         </div>
 
-        <!-- 3. Clavier & Lampboard 2D + Ruban direct -->
+        <!-- 3. Clavier 2D + Steckerbrett 2D -->
         <div class="machine-deck">
           <div class="chassis-section">
             <h3>3. Tableau Lumineux &amp; Clavier Rapide 2D</h3>
             <div id="lampboard" class="key-grid"></div>
-            <div style="height:0.85rem;"></div>
+            <div style="height:0.8rem;"></div>
             <div id="keyboard" class="key-grid"></div>
             <div class="live-tape-mini">
               <span class="small-label" style="margin:0;">Historique frappes en clair :</span>
@@ -252,7 +286,6 @@
             </div>
           </div>
 
-          <!-- 4. Steckerbrett avec câbles synchronisés en 3D -->
           <div class="chassis-section">
             <div class="section-head" style="margin-bottom:0.5rem;">
               <h3>4. Steckerbrett — <span id="pb-count">0 / 13</span> paires</h3>
@@ -262,7 +295,7 @@
                 <button id="btn-pb-clear" class="btn secondary sm">Vider</button>
               </div>
             </div>
-            <p class="hint" style="margin-bottom: 0.6rem;">Chaque câble branché ici se branche instantanément en 3D sur la face avant de la machine !</p>
+            <p class="hint" style="margin-bottom: 0.6rem;">Synchronisé en direct avec les douilles 3D de la machine (cliquables des deux côtés).</p>
             <div class="stecker-wrapper" id="stecker-wrapper">
               <svg id="plugboard-cables" class="cables-overlay"></svg>
               <div id="plugboard-grid" class="stecker-rows"></div>
@@ -273,7 +306,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2 : CRYPTANALYSE ==================== -->
+    <!-- ==================== TAB 2 : CRYPTANALYSE & GRAPHE DE TURING ==================== -->
     <section id="tab-cryptanalysis" class="tab-panel">
       <div class="card challenge-card">
         <div class="card-header">
@@ -283,20 +316,21 @@
             <span class="score-pill" id="challenge-status">Prêt</span>
           </div>
         </div>
-        <p class="desc">
+        <p class="desc" id="challenge-desc">
           Un message radio allemand vient d'être intercepté ! Les rotors du jour et le Plugboard sont connus, mais l'opérateur a choisi une position initiale secrète. Utilisez l'attaque par mot probable (Crib) ci-dessous pour retrouver la position secrète le plus vite possible.
         </p>
         <div class="btn-group" style="margin-top: 0.75rem;">
-          <button class="btn primary" data-challenge="easy">Défi Facile (Enigma I, sans câbles)</button>
-          <button class="btn secondary" data-challenge="medium">Défi Moyen (Enigma I, 6 câbles)</button>
-          <button class="btn secondary" data-challenge="hard">Défi Difficile (Crib décalé au milieu)</button>
+          <button class="btn primary" data-challenge="easy">Défi Facile (sans câbles)</button>
+          <button class="btn secondary" data-challenge="medium">Défi Moyen (6 câbles)</button>
+          <button class="btn secondary" data-challenge="hard">Défi Difficile (Crib décalé)</button>
         </div>
       </div>
 
+      <!-- 1. Attaque Crib + Graphe de Turing (Menu) -->
       <div class="card">
-        <h2>1. Attaque par Mot Probable (Crib / Esprit Bombe de Turing)</h2>
+        <h2>1. Attaque par Mot Probable (Crib) &amp; Graphe de Turing (Menu)</h2>
         <p class="desc">
-          Parce qu'une lettre ne peut jamais être chiffrée par elle-même (<em>E</em>(<em>x</em>) ≠ <em>x</em>), on élimine d'abord visuellement tous les alignements qui présentent une collision, puis on balaie les 26<sup>3</sup> = 17 576 positions initiales des 3 rotors mobiles actuels.
+          On élimine d'abord les alignements avec collision (<em>E</em>(<em>x</em>) ≠ <em>x</em>), puis on trace le <strong>Menu de Turing</strong> (les boucles fermées en or qui permettaient à la Bombe de casser Enigma même avec un Plugboard inconnu) et on balaie les 26<sup>3</sup> = 17 576 positions initiales.
         </p>
         <div class="crib-form">
           <div class="crib-row-2">
@@ -310,19 +344,31 @@
             </div>
           </div>
           <div class="btn-group">
-            <button id="btn-preview-crib" class="btn secondary">🔍 Tester les alignements (sans collision)</button>
+            <button id="btn-preview-crib" class="btn secondary">🔍 Tester alignements &amp; Graphe de Turing</button>
             <button id="btn-run-crib" class="btn primary">🚀 Lancer la Bombe (17 576 clés)</button>
           </div>
         </div>
+
         <div id="crib-align-box" class="align-preview hidden"></div>
+
+        <!-- Graphe de Turing SVG -->
+        <div id="turing-menu-wrap" class="turing-wrap hidden">
+          <div class="section-head" style="margin-bottom:0.45rem;">
+            <h3>🕸️ Menu de Turing (Graphe des liaisons du Crib — Boucles fermées en or)</h3>
+            <span id="turing-menu-info" class="hint"></span>
+          </div>
+          <svg id="turing-menu-svg" viewBox="0 0 880 300" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+
         <div id="crib-output" class="result-box">En attente d'un message intercepté…</div>
         <div id="crib-hits-actions" class="btn-group" style="margin-top: 0.65rem;"></div>
       </div>
 
+      <!-- 2. Cycles de Marian Rejewski -->
       <div class="card">
         <h2>2. Cycles caractéristiques de Marian Rejewski (1932)</h2>
         <p class="desc">
-          Dans la procédure allemande d'avant 1940, l'opérateur répétait sa clé de 3 lettres deux fois (ex. <code>KLMKLM</code>). Les permutations <strong>AD</strong> (1→4), <strong>BE</strong> (2→5) et <strong>CF</strong> (3→6) ont une structure de cycles <strong>strictement invariante au Plugboard</strong> (conjugaison <em>S</em> ∘ <em>P</em> ∘ <em>S</em><sup>−1</sup>).
+          En répétant la clé de 3 lettres deux fois (<code>KLMKLM</code>), les permutations <strong>AD</strong> (1→4), <strong>BE</strong> (2→5) et <strong>CF</strong> (3→6) ont des longueurs de cycles <strong>strictement invariantes au Plugboard</strong> (conjugaison <em>S</em> ∘ <em>P</em> ∘ <em>S</em><sup>−1</sup>).
         </p>
         <div class="btn-group" style="margin: 0.8rem 0;">
           <button id="btn-run-rejewski" class="btn primary">Calculer &amp; visualiser les cycles actuels</button>
@@ -331,10 +377,11 @@
         <div id="rejewski-visual" class="cycles-visual"></div>
       </div>
 
+      <!-- 3. Fréquences & IC -->
       <div class="card">
         <h2>3. Analyse de Fréquences &amp; Indice de Coïncidence (IC)</h2>
         <p class="desc">
-          Compare la répartition des 26 lettres de votre dernier message <strong>en clair</strong> (pics prononcés sur E, A, S, N, I — IC ≈ 0,074 en français) face au message <strong>chiffré par Enigma</strong> (distribution quasi plate — IC ≈ 0,0385, proche du hasard pur).
+          Compare la répartition des 26 lettres en clair (IC ≈ 0,074 en français) face au chiffré Enigma (distribution quasi plate, IC ≈ 0,0385).
         </p>
         <div class="btn-group" style="margin: 0.7rem 0;">
           <button id="btn-run-freq" class="btn primary">📊 Analyser le dernier message chiffré</button>
@@ -343,17 +390,11 @@
         <div class="ic-banner" id="ic-banner">
           <div class="ic-stat"><span>IC Texte Clair :</span> <strong id="ic-plain">—</strong></div>
           <div class="ic-stat"><span>IC Chiffré Enigma :</span> <strong id="ic-cipher">—</strong></div>
-          <div class="ic-stat"><span>Référence hasard pur (1/26) :</span> <strong>0,0385</strong></div>
+          <div class="ic-stat"><span>Hasard pur (1/26) :</span> <strong>0,0385</strong></div>
         </div>
         <div class="freq-grid">
-          <div>
-            <h3>Fréquences — Texte clair</h3>
-            <div id="chart-plain" class="freq-chart"></div>
-          </div>
-          <div>
-            <h3>Fréquences — Chiffré Enigma</h3>
-            <div id="chart-cipher" class="freq-chart"></div>
-          </div>
+          <div><h3>Fréquences — Texte clair</h3><div id="chart-plain" class="freq-chart"></div></div>
+          <div><h3>Fréquences — Chiffré Enigma</h3><div id="chart-cipher" class="freq-chart"></div></div>
         </div>
       </div>
     </section>
@@ -398,10 +439,10 @@
   <div id="toast" class="toast hidden"></div>
 
   <footer class="footer">
-    Enigma Lab V3 — Simulateur 3D WebGL (Three.js) · Enigma I &amp; Kriegsmarine M4 · Python · Manim · GitHub Pages
+    Enigma Lab V4 — WebGL 3D (Three.js + Bloom) · Enigma I &amp; M4 · Menu de Turing · Manim · GitHub Pages
   </footer>
 
-  <script src="app.js"></script>
-  <script type="module" src="enigma3d.js"></script>
+  <script src="app.js?v=4"></script>
+  <script type="module" src="enigma3d.js?v=4"></script>
 </body>
 </html>
