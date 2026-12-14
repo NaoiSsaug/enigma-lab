@@ -1,4 +1,4 @@
-name: Rendu Animations Manim
+name: Rendu Animations Manim (HD 1080p)
 
 on:
   workflow_dispatch:
@@ -14,19 +14,23 @@ jobs:
       options: --user root
     steps:
       - uses: actions/checkout@v4
-      - name: Rendre les 3 scènes Manim
+      - name: Rendre les 5 scènes Manim en Full HD 1080p60
         run: |
           mkdir -p rendered_media
-          manim -qm manim/trajet_signal.py TrajetSignalEnigma
-          manim -qm manim/double_stepping.py DoubleSteppingEnigma
-          manim -qm manim/cycles_rejewski.py CyclesRejewski
-          cp media/videos/trajet_signal/720p30/TrajetSignalEnigma.mp4 rendered_media/
-          cp media/videos/double_stepping/720p30/DoubleSteppingEnigma.mp4 rendered_media/
-          cp media/videos/cycles_rejewski/720p30/CyclesRejewski.mp4 rendered_media/
-      - name: Transférer les vidéos au job de publication
+          manim -qh manim/trajet_signal.py TrajetSignalEnigma
+          manim -qh manim/double_stepping.py DoubleSteppingEnigma
+          manim -qh manim/cycles_rejewski.py CyclesRejewski
+          manim -qh manim/menu_turing.py MenuTuringEnigma
+          manim -qh manim/indice_coincidence.py IndiceCoincidenceEnigma
+          cp media/videos/trajet_signal/1080p60/TrajetSignalEnigma.mp4 rendered_media/
+          cp media/videos/double_stepping/1080p60/DoubleSteppingEnigma.mp4 rendered_media/
+          cp media/videos/cycles_rejewski/1080p60/CyclesRejewski.mp4 rendered_media/
+          cp media/videos/menu_turing/1080p60/MenuTuringEnigma.mp4 rendered_media/
+          cp media/videos/indice_coincidence/1080p60/IndiceCoincidenceEnigma.mp4 rendered_media/
+      - name: Transférer les 5 vidéos au job de publication
         uses: actions/upload-artifact@v4
         with:
-          name: manim-videos
+          name: manim-videos-hd
           path: rendered_media/*.mp4
 
   publish:
@@ -34,15 +38,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Récupérer les vidéos
+      - name: Récupérer les 5 vidéos HD
         uses: actions/download-artifact@v4
         with:
-          name: manim-videos
+          name: manim-videos-hd
           path: docs/media
       - name: Publier les vidéos dans docs/media/
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f docs/media/*.mp4
-          git commit -m "chore: mise à jour des animations Manim" || exit 0
+          git commit -m "chore: mise à jour des 5 animations Manim V2 (1080p60)" || exit 0
           git push
